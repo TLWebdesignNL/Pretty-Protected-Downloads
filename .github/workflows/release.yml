@@ -31,6 +31,39 @@ jobs:
           echo "zip_name=${ZIP_NAME}" >> $GITHUB_OUTPUT
           echo "zip_url=${ZIP_URL}" >> $GITHUB_OUTPUT
 
+      # Joomla (5.4.9 and later) shows a release that fixes security issues as one, with
+      # how severe they are, when its update entry carries <security>: 1 low, 2 medium,
+      # 3 high, 4 critical. The level is set where the fixes are described, as
+      # <security level="2"> in the version's changelog.xml entry, which Joomla's own
+      # changelog reader ignores. A <security> section without a valid level stops the
+      # release here, before anything is published, rather than going out unflagged.
+      - name: Read security level from changelog.xml
+        id: security
+        env:
+          VERSION: ${{ steps.vars.outputs.version }}
+        run: |
+          python3 - <<'EOF'
+          import os, sys, xml.etree.ElementTree as ET
+
+          version = os.environ["VERSION"]
+          entry   = next(
+              (c for c in ET.parse("changelog.xml").getroot().findall("changelog")
+               if (c.findtext("version") or "").strip() == version),
+              None,
+          )
+          section = entry.find("security") if entry is not None else None
+          level   = ""
+
+          if section is not None:
+              level = (section.get("level") or "").strip()
+              if level not in ("1", "2", "3", "4"):
+                  sys.exit(f'changelog.xml: <security> of {version} needs level="1" to "4" (low, medium, high, critical).')
+
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write(f"level={level}\n")
+          print(f"Security level for {version}: {level or 'none'}")
+          EOF
+
       # The install zip is built here from the tag, with .gitattributes deciding what
       # goes in, and attached to the release. Its SHA-256 is taken from this very
       # file, so it can not change under the update entry the way GitHub's own
@@ -113,6 +146,7 @@ jobs:
           VERSION: ${{ steps.vars.outputs.version }}
           ZIP_URL: ${{ steps.vars.outputs.zip_url }}
           SHA256: ${{ steps.sha256.outputs.value }}
+          SECURITY: ${{ steps.security.outputs.level }}
         run: |
           python3 - <<'EOF'
           import os
@@ -120,6 +154,8 @@ jobs:
           version = os.environ["VERSION"]
           zip_url = os.environ["ZIP_URL"]
           sha256  = os.environ["SHA256"]
+          level   = os.environ.get("SECURITY", "")
+          security = f"\n        <security>{level}</security>" if level else ""
 
           with open("updates.xml", "r") as f:
               content = f.read()
@@ -146,7 +182,7 @@ jobs:
                   <tags>
                       <tag>stable</tag>
                   </tags>
-                  <sha256>{sha256}</sha256>
+                  <sha256>{sha256}</sha256>{security}
                   <maintainer>TLWebdesign</maintainer>
                   <maintainerurl>https://www.tlwebdesign.nl/</maintainerurl>
                   <section>Updates</section>
