@@ -195,6 +195,21 @@ namespace Joomla\CMS\User {
     }
 }
 
+namespace Joomla\CMS\Access {
+    /**
+     * Who is a super user: the ids in $superUsers hold core.admin, nobody holds anything else.
+     */
+    class Access
+    {
+        public static array $superUsers = [];
+
+        public static function check($userId, $action, $assetKey = null, $preload = true): bool
+        {
+            return $action === 'core.admin' && \in_array((int) $userId, self::$superUsers, true);
+        }
+    }
+}
+
 namespace Joomla\CMS {
     /**
      * The clock the visibility checks read; set TestClock::$now to move it.

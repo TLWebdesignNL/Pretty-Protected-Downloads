@@ -10,6 +10,7 @@
 
 namespace TLWeb\Plugin\Fields\Prettyprotecteddownloads\Helper;
 
+use Joomla\CMS\Access\Access;
 use Joomla\CMS\Categories\CategoryServiceInterface;
 use Joomla\CMS\Extension\ExtensionManagerInterface;
 use Joomla\CMS\Factory;
@@ -48,10 +49,15 @@ final class PrettyprotecteddownloadsHelper
 
     /**
      * Articles and contacts: the same shape under different names.
+     *
+     * An article has an asset of its own. A contact has none: its component asks its
+     * category who may edit it, and the component itself who may see it unpublished.
+     * Asking for an asset that does not exist is answered with the component's rules,
+     * which would let a permission set on the category go unheard.
      */
     private const CONTENT = [
-        'com_content.article' => ['table' => '#__content', 'state' => 'state', 'asset' => 'com_content.article'],
-        'com_contact.contact' => ['table' => '#__contact_details', 'state' => 'published', 'asset' => 'com_contact.contact'],
+        'com_content.article' => ['table' => '#__content', 'state' => 'state', 'asset' => 'com_content.article.%1$d', 'preview' => 'com_content.article.%1$d'],
+        'com_contact.contact' => ['table' => '#__contact_details', 'state' => 'published', 'asset' => 'com_contact.category.%2$d', 'preview' => 'com_contact'],
     ];
 
     public function __construct(
@@ -118,8 +124,8 @@ final class PrettyprotecteddownloadsHelper
         $db    = $this->db;
         $query = $db->createQuery()
             ->select($db->quoteName(
-                ['a.id', 'a.' . $shape['state'], 'a.access', 'a.created_by', 'a.publish_up', 'a.publish_down', 'c.access', 'c.published'],
-                ['id', 'state', 'access', 'created_by', 'publish_up', 'publish_down', 'category_access', 'category_published']
+                ['a.id', 'a.catid', 'a.' . $shape['state'], 'a.access', 'a.created_by', 'a.publish_up', 'a.publish_down', 'c.access', 'c.published'],
+                ['id', 'catid', 'state', 'access', 'created_by', 'publish_up', 'publish_down', 'category_access', 'category_published']
             ))
             ->from($db->quoteName($shape['table'], 'a'))
             ->join('LEFT', $db->quoteName('#__categories', 'c'), $db->quoteName('c.id') . ' = ' . $db->quoteName('a.catid'))
@@ -132,10 +138,11 @@ final class PrettyprotecteddownloadsHelper
             return null;
         }
 
-        $asset   = $shape['asset'] . '.' . $id;
+        $asset   = \sprintf($shape['asset'], $id, (int) $row->catid);
+        $shown   = \sprintf($shape['preview'], $id, (int) $row->catid);
         $now     = Factory::getDate()->toSql();
         $levels  = $user->getAuthorisedViewLevels();
-        $preview = $user->authorise('core.edit.state', $asset) || $user->authorise('core.edit', $asset);
+        $preview = $user->authorise('core.edit.state', $shown) || $user->authorise('core.edit', $shown);
         $visible = ($preview || (
                 \in_array((int) $row->state, [1, 2], true)
                 && (empty($row->publish_up) || $row->publish_up <= $now)
@@ -184,7 +191,8 @@ final class PrettyprotecteddownloadsHelper
 
     /**
      * A user account: its profile is shown to its owner alone, and edited by its owner
-     * or by whoever may edit users.
+     * or by whoever may edit users. A super user's account is edited by super users
+     * only, as the user manager has it.
      *
      * @param   int   $id    The user id.
      * @param   User  $user  The user asking.
@@ -210,7 +218,10 @@ final class PrettyprotecteddownloadsHelper
 
         return (object) [
             'visible'  => $own && (int) $block === 0,
-            'editable' => $own || $user->authorise('core.edit', 'com_users'),
+            'editable' => $own || (
+                $user->authorise('core.edit', 'com_users')
+                && ($user->authorise('core.admin') || !Access::check($id, 'core.admin'))
+            ),
         ];
     }
 
@@ -240,18 +251,29 @@ final class PrettyprotecteddownloadsHelper
         }
 
         $levels = $user->getAuthorisedViewLevels();
-        $field  = $this->field($context, $name, $itemId);
+        $field  = $this->field($context, $name, $itemId, $levels);
 
-        if (
-            !$field
-            || (int) $field->state !== 1
-            || !\in_array((int) $field->access, $levels, true)
-            || ($field->group_state !== null && ((int) $field->group_state !== 1 || !\in_array((int) $field->group_access, $levels, true)))
-        ) {
+        if (!$field || !self::shown($field, $levels)) {
             return 'PLG_FIELDS_PRETTYPROTECTEDDOWNLOADS_ERROR_NO_ACCESS';
         }
 
         return Entries::find($field->entries, $uuid) ?? 'PLG_FIELDS_PRETTYPROTECTEDDOWNLOADS_ERROR_NOT_FOUND';
+    }
+
+    /**
+     * Whether a field is shown to a visitor: it is published and on one of their
+     * access levels, and so is its group when it has one.
+     *
+     * @param   object  $field   With state, access, group_state and group_access.
+     * @param   int[]   $levels  The visitor's access levels.
+     *
+     * @return  bool
+     */
+    private static function shown(object $field, array $levels): bool
+    {
+        return (int) $field->state === 1
+            && \in_array((int) $field->access, $levels, true)
+            && ($field->group_state === null || ((int) $field->group_state === 1 && \in_array((int) $field->group_access, $levels, true)));
     }
 
     /**
@@ -278,13 +300,19 @@ final class PrettyprotecteddownloadsHelper
      * subform. Its entries are those of its own value and those it holds in every
      * subform of the item, since the same field can be both.
      *
+     * For a visitor, pass their access levels: a subform that is not shown to them
+     * (unpublished, or it or its group on a level they lack) then gives up none of its
+     * entries, as the page would not show them either. An editor is asked about the
+     * field itself, see fieldEditable(), and gets them all.
+     *
      * @param   string  $context  The fields context.
      * @param   string  $name     The field name.
      * @param   int     $itemId   The item id.
+     * @param   ?int[]  $levels   A visitor's access levels, or null for all subforms.
      *
      * @return  ?object  With id, name, context, params, access, state, group_access, group_state and entries.
      */
-    public function field(string $context, string $name, int $itemId): ?object
+    public function field(string $context, string $name, int $itemId, ?array $levels = null): ?object
     {
         $db    = $this->db;
         $item  = (string) $itemId;
@@ -320,7 +348,7 @@ final class PrettyprotecteddownloadsHelper
             return null;
         }
 
-        $field->entries = [...Entries::decode($field->value ?? ''), ...$this->entriesInSubforms($context, (int) $field->id, $itemId)];
+        $field->entries = [...Entries::decode($field->value ?? ''), ...$this->entriesInSubforms($context, (int) $field->id, $itemId, $levels)];
 
         unset($field->value);
 
@@ -389,7 +417,7 @@ final class PrettyprotecteddownloadsHelper
      * @param   string  $context  The fields context.
      * @param   int     $itemId   The item id.
      *
-     * @return  object[]  With id, name, fieldparams and value.
+     * @return  object[]  With id, name, fieldparams, value, state, access, group_state and group_access.
      */
     public function subformsWithValues(string $context, int $itemId): array
     {
@@ -504,8 +532,12 @@ final class PrettyprotecteddownloadsHelper
         $db    = $this->db;
         $item  = (string) $itemId;
         $query = $db->createQuery()
-            ->select($db->quoteName(['f.id', 'f.name', 'f.fieldparams', 'fv.value'], ['id', 'name', 'fieldparams', 'value']))
+            ->select($db->quoteName(
+                ['f.id', 'f.name', 'f.fieldparams', 'f.access', 'f.state', 'g.access', 'g.state', 'fv.value'],
+                ['id', 'name', 'fieldparams', 'access', 'state', 'group_access', 'group_state', 'value']
+            ))
             ->from($db->quoteName('#__fields', 'f'))
+            ->join('LEFT', $db->quoteName('#__fields_groups', 'g'), $db->quoteName('g.id') . ' = ' . $db->quoteName('f.group_id'))
             ->join(
                 'LEFT',
                 $db->quoteName('#__fields_values', 'fv'),
@@ -526,14 +558,19 @@ final class PrettyprotecteddownloadsHelper
      * @param   string  $context  The fields context.
      * @param   int     $fieldId  The child field id.
      * @param   int     $itemId   The item id.
+     * @param   ?int[]  $levels   Only subforms shown to a visitor with these access levels; null for all.
      *
      * @return  array[]
      */
-    private function entriesInSubforms(string $context, int $fieldId, int $itemId): array
+    private function entriesInSubforms(string $context, int $fieldId, int $itemId, ?array $levels = null): array
     {
         $entries = [];
 
         foreach ($this->subformsWithValues($context, $itemId) as $subform) {
+            if ($levels !== null && !self::shown($subform, $levels)) {
+                continue;
+            }
+
             if (\in_array($fieldId, Entries::subformChildIds($subform->fieldparams ?? '', [$fieldId => true]), true)) {
                 array_push($entries, ...Entries::fromSubform($subform->value ?? '', 'field' . $fieldId));
             }

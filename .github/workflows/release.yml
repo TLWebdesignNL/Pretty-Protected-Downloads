@@ -25,7 +25,7 @@ jobs:
           TAG="${GITHUB_REF_NAME}"
           VERSION="${TAG#V}"
           ZIP_NAME="plg_fields_prettyprotecteddownloads-${VERSION}.zip"
-          ZIP_URL="https://github.com/${{ github.repository }}/releases/download/${TAG}/${ZIP_NAME}"
+          ZIP_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${ZIP_NAME}"
           echo "tag=${TAG}" >> $GITHUB_OUTPUT
           echo "version=${VERSION}" >> $GITHUB_OUTPUT
           echo "zip_name=${ZIP_NAME}" >> $GITHUB_OUTPUT
@@ -37,9 +37,12 @@ jobs:
       # on-demand tag archives may.
       - name: Build release zip and compute SHA256
         id: sha256
+        env:
+          TAG: ${{ steps.vars.outputs.tag }}
+          ZIP_NAME: ${{ steps.vars.outputs.zip_name }}
         run: |
-          git archive --format=zip -o "${{ steps.vars.outputs.zip_name }}" "${{ steps.vars.outputs.tag }}"
-          SHA=$(sha256sum "${{ steps.vars.outputs.zip_name }}" | awk '{print $1}')
+          git archive --format=zip -o "$ZIP_NAME" "$TAG"
+          SHA=$(sha256sum "$ZIP_NAME" | awk '{print $1}')
           echo "value=${SHA}" >> $GITHUB_OUTPUT
 
       # Published before updates.xml names the zip, so no site is ever sent to a URL
@@ -160,10 +163,12 @@ jobs:
           EOF
 
       - name: Commit and push updated updates.xml
+        env:
+          TAG: ${{ steps.vars.outputs.tag }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add updates.xml
           git diff --cached --quiet && echo "No changes to commit" && exit 0
-          git commit -m "chore: add updates.xml entry for ${{ steps.vars.outputs.tag }}"
+          git commit -m "chore: add updates.xml entry for ${TAG}"
           git push origin main

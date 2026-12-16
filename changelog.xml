@@ -2,6 +2,23 @@
     <changelog>
         <element>prettyprotecteddownloads</element>
         <type>plugin</type>
+        <version>1.2.1</version>
+        <security>
+            <item>A file in a subform is now only served when the subform itself is shown to the visitor: it is published and on one of their access levels, and so is its field group. Before, only the field inside the subform was checked, so a file kept being served after its subform was unpublished, trashed or moved to another access level, to anyone who still had its identifiers.</item>
+            <item>Who may upload to and preview the files of a contact is now decided by the contact's category, as the contact form does it. Before, the permissions of the Contacts component were asked, so an editor who was denied on a category could still upload and preview there, and one who was allowed on a category only could not.</item>
+            <item>The files on a super user's profile can only be previewed and replaced by a super user, as only a super user can edit that account. Before, everyone who may edit users could.</item>
+            <item>More file types are never accepted, whatever the allowed list says: shtm, hta, htc, jar, swf, vbs, ps1, msi and scr.</item>
+        </security>
+        <fix>
+            <item>A large download no longer holds up the other pages the same visitor opens while it runs.</item>
+        </fix>
+        <change>
+            <item>The release workflow hands the tag name to its scripts as data rather than writing it into them.</item>
+        </change>
+    </changelog>
+    <changelog>
+        <element>prettyprotecteddownloads</element>
+        <type>plugin</type>
         <version>1.2.0</version>
         <addition>
             <item>An Allow Code Inside Zip Archives setting, off by default, for offering extension packages and other archives of code. An upload in which PHP is found is refused, and that includes every zip archive with a .php file in it. With the setting on, the content of a zip archive is no longer inspected; its name still is, and so is every other file type. Only content that is detected as a zip archive counts, not a file that merely has the name of one.</item>

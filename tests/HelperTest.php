@@ -18,6 +18,7 @@
 require_once __DIR__ . '/bootstrap.php';
 require_once __DIR__ . '/Database.php';
 
+use Joomla\CMS\Access\Access;
 use Joomla\CMS\Categories\CategoryServiceInterface;
 use Joomla\CMS\Extension\ExtensionManagerInterface;
 use Joomla\CMS\User\User;
@@ -93,6 +94,8 @@ $db->insert('contact_details', ['id' => 1, 'catid' => 20, 'published' => 1, 'acc
 $db->insert('contact_details', ['id' => 2, 'catid' => 20, 'published' => 0, 'access' => 1, 'created_by' => 5]);
 $db->insert('users', ['id' => 5, 'block' => 0]);
 $db->insert('users', ['id' => 6, 'block' => 1]);
+$db->insert('users', ['id' => 7, 'block' => 0]);
+Access::$superUsers = [7];
 $db->insert('fields_groups', ['id' => 1, 'access' => 1, 'state' => 0]);
 $db->insert('fields_groups', ['id' => 2, 'access' => 3, 'state' => 1]);
 
@@ -108,6 +111,10 @@ $fields = [
     [108, 'com_content.article', 0, 'plain', 'text', 1, 1],
     [109, 'com_users.user', 0, 'files', 'prettyprotecteddownloads', 1, 1],
     [110, 'com_content.categories', 0, 'files', 'prettyprotecteddownloads', 1, 1],
+    [111, 'com_content.article', 0, 'special-rows', 'subform', 3, 1],
+    [112, 'com_content.article', 0, 'unpublished-rows', 'subform', 1, 0],
+    [113, 'com_content.article', 2, 'rows-in-special-group', 'subform', 1, 1],
+    [114, 'com_content.article', 1, 'rows-in-unpublished-group', 'subform', 1, 1],
 ];
 
 foreach ($fields as [$id, $context, $group, $name, $type, $access, $state]) {
@@ -149,6 +156,19 @@ $row  = entry('row');
 $db->insert('fields_values', ['field_id' => 106, 'item_id' => '13', 'value' => $value($both)]);
 $db->insert('fields_values', ['field_id' => 105, 'item_id' => '13', 'value' => json_encode(['row0' => ['field106' => [$row]]])]);
 
+// Article 14: one open subform and four that are not shown to every visitor, all
+// built from the same child field.
+$db->insert('content', ['id' => 14, 'catid' => 10, 'state' => 1, 'access' => 1, 'created_by' => 5, 'publish_up' => null, 'publish_down' => null]);
+$open        = entry('open-row');
+$specialRow  = entry('special-row');
+$pulledRow   = entry('pulled-row');
+$groupRow    = entry('special-group-row');
+$offGroupRow = entry('unpublished-group-row');
+
+foreach ([105 => $open, 111 => $specialRow, 112 => $pulledRow, 113 => $groupRow, 114 => $offGroupRow] as $subformId => $rowEntry) {
+    $db->insert('fields_values', ['field_id' => $subformId, 'item_id' => '14', 'value' => json_encode(['row0' => ['field106' => [$rowEntry]]])]);
+}
+
 $guest   = new User([1]);
 $member  = new User([1, 2], [], 9);
 $special = new User([1, 2, 3], [], 9);
@@ -188,6 +208,15 @@ group('Contacts');
 check('a published contact is visible', $helper->item('com_contact.contact', 1, $guest)->visible);
 check('an unpublished one is not, read from its own state column', !$helper->item('com_contact.contact', 2, $guest)->visible);
 check('contact ids are not article ids', $helper->item('com_contact.contact', 3, $guest) === null);
+check('Edit on its category edits a contact', $helper->item('com_contact.contact', 1, new User([1], ['core.edit com_contact.category.20'], 9))->editable);
+check('Edit on the component alone does not: the category decides', !$helper->item('com_contact.contact', 1, new User([1], ['core.edit com_contact'], 9))->editable);
+check('Edit on another category does not', !$helper->item('com_contact.contact', 1, new User([1], ['core.edit com_contact.category.21'], 9))->editable);
+check('a contact has no asset of its own to edit through', !$helper->item('com_contact.contact', 1, new User([1], ['core.edit com_contact.contact.1'], 9))->editable);
+check('its creator with Edit Own on the category edits it', $helper->item('com_contact.contact', 1, new User([1], ['core.edit.own com_contact.category.20'], 5))->editable);
+check('Edit Own does not reach another creator\'s contact', !$helper->item('com_contact.contact', 1, new User([1], ['core.edit.own com_contact.category.20'], 9))->editable);
+check('Edit on the component shows an unpublished contact, to preview it', $helper->item('com_contact.contact', 2, new User([1], ['core.edit com_contact'], 9))->visible);
+check('so does Edit State on the component', $helper->item('com_contact.contact', 2, new User([1], ['core.edit.state com_contact'], 9))->visible);
+check('Edit on the category does not, as the component has it', !$helper->item('com_contact.contact', 2, new User([1], ['core.edit com_contact.category.20'], 9))->visible);
 
 // ── Categories ────────────────────────────────────────────────────────────
 
@@ -209,6 +238,9 @@ check('its owner edits it', $helper->item('com_users.user', 5, new User([1], [],
 check('so does whoever may edit users', $helper->item('com_users.user', 5, $editor)->editable);
 check('nobody else does', !$helper->item('com_users.user', 5, $member)->editable);
 check('a user that does not exist is no item', $helper->item('com_users.user', 99, $editor) === null);
+check('whoever may edit users does not edit a super user', !$helper->item('com_users.user', 7, $editor)->editable);
+check('another super user does', $helper->item('com_users.user', 7, new User([1], ['core.edit com_users', 'core.admin'], 8))->editable);
+check('a super user edits their own profile', $helper->item('com_users.user', 7, new User([1], [], 7))->editable);
 
 // ── Fields ────────────────────────────────────────────────────────────────
 
@@ -227,6 +259,13 @@ check('a field in no group has no group state', $helper->field('com_content.arti
 check('a grouped field carries its group state and access', (int) $helper->field('com_content.article', 'in-special-group', 1)->group_access === 3);
 check('a field used only in a subform lists the subform\'s entries', $helper->field('com_content.article', 'field106', 1)->entries === [$c]);
 check('a field with a value of its own and in a subform lists both', $helper->field('com_content.article', 'child', 13)->entries === [$both, $row]);
+
+group('A field\'s entries in subforms, for a visitor');
+$entriesFor = static fn (?array $levels): array => $helper->field('com_content.article', 'field106', 14, $levels)->entries;
+check('an editor is given every subform\'s entries', count($entriesFor(null)) === 5);
+check('a visitor only those of the subforms shown to them', $entriesFor([1]) === [$open]);
+check('a level opens the subform on it, and the one in a group on it', $entriesFor([1, 3]) === [$open, $specialRow, $groupRow]);
+check('no level opens an unpublished subform, or one in an unpublished group', !in_array($pulledRow, $entriesFor([1, 2, 3]), true) && !in_array($offGroupRow, $entriesFor([1, 2, 3]), true));
 
 group('Stored files of one item');
 $stored = $helper->storedFilenames('com_content.article', 1);
@@ -265,6 +304,13 @@ check('yes: that field, to a visitor with the level', $download($special, 'com_c
 check('no: another item\'s file through this item', $download($guest, 'com_content.article', 1, 'files', $b['uuid']) === 'PLG_FIELDS_PRETTYPROTECTEDDOWNLOADS_ERROR_NOT_FOUND');
 check('no: a file of this item through another field', $download($guest, 'com_content.article', 1, 'field106', $a['uuid']) === 'PLG_FIELDS_PRETTYPROTECTEDDOWNLOADS_ERROR_NOT_FOUND');
 check('no: a field of another context', $download($guest, 'com_content.article', 1, 'field107', $d['uuid']) === 'PLG_FIELDS_PRETTYPROTECTEDDOWNLOADS_ERROR_NO_ACCESS');
+check('yes: from an open subform', $download($guest, 'com_content.article', 14, 'field106', $open['uuid']) === $open);
+check('no: from a subform on a level the visitor lacks', $download($guest, 'com_content.article', 14, 'field106', $specialRow['uuid']) === 'PLG_FIELDS_PRETTYPROTECTEDDOWNLOADS_ERROR_NOT_FOUND');
+check('yes: that subform, to a visitor with the level', $download($special, 'com_content.article', 14, 'child', $specialRow['uuid']) === $specialRow);
+check('no: from an unpublished subform, whatever the level', $download($special, 'com_content.article', 14, 'field106', $pulledRow['uuid']) === 'PLG_FIELDS_PRETTYPROTECTEDDOWNLOADS_ERROR_NOT_FOUND');
+check('no: from a subform in a group on a level the visitor lacks', $download($guest, 'com_content.article', 14, 'field106', $groupRow['uuid']) === 'PLG_FIELDS_PRETTYPROTECTEDDOWNLOADS_ERROR_NOT_FOUND');
+check('yes: that subform, to a visitor with the level', $download($special, 'com_content.article', 14, 'field106', $groupRow['uuid']) === $groupRow);
+check('no: from a subform in an unpublished group', $download($special, 'com_content.article', 14, 'field106', $offGroupRow['uuid']) === 'PLG_FIELDS_PRETTYPROTECTEDDOWNLOADS_ERROR_NOT_FOUND');
 check('no: nothing asked for', $download($guest, 'com_content.article', 1, 'files', '') === 'PLG_FIELDS_PRETTYPROTECTEDDOWNLOADS_ERROR_NOT_FOUND');
 
 finish();

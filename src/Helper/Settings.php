@@ -130,7 +130,8 @@ final class Settings
     private const NEVER = [
         'php', 'php3', 'php4', 'php5', 'php7', 'php8', 'phtml', 'phar', 'pht', 'phps',
         'cgi', 'pl', 'py', 'rb', 'sh', 'asp', 'aspx', 'jsp', 'exe', 'bat', 'cmd', 'com',
-        'htaccess', 'htpasswd', 'html', 'htm', 'shtml', 'xhtml', 'svg', 'svgz', 'js', 'mjs', 'xml',
+        'htaccess', 'htpasswd', 'html', 'htm', 'shtml', 'shtm', 'xhtml', 'svg', 'svgz', 'js', 'mjs', 'xml',
+        'hta', 'htc', 'jar', 'swf', 'vbs', 'ps1', 'msi', 'scr',
     ];
 
     /**

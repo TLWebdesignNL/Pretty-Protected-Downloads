@@ -760,6 +760,10 @@ final class Prettyprotecteddownloads extends FieldsPlugin implements SubscriberI
         $mime  = Settings::CONTENT_TYPES[Entries::extension($file)] ?? 'application/octet-stream';
         $ascii = (string) preg_replace('/[^\x20-\x7E]|["\\\\]/', '_', $name);
 
+        // The session is written and let go first: it stays locked for as long as the
+        // request runs, and a large download would hold up the visitor's every other page.
+        $this->getApplication()->getSession()->close();
+
         while (ob_get_level()) {
             ob_end_clean();
         }
