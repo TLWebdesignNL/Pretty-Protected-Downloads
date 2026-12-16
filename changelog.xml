@@ -10,7 +10,7 @@
             <item>More file types are never accepted, whatever the allowed list says: shtm, hta, htc, jar, swf, vbs, ps1, msi and scr.</item>
         </security>
         <fix>
-            <item>A large download no longer holds up the other pages the same visitor opens while it runs.</item>
+            <item>On a site that keeps its sessions in files, or in another store that locks them, a large download no longer holds up the other pages the same visitor opens while it runs. A site that keeps them in the database, as Joomla does by default, never had the wait.</item>
         </fix>
         <change>
             <item>The release workflow hands the tag name to its scripts as data rather than writing it into them.</item>
