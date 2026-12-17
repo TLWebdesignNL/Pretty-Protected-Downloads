@@ -37,6 +37,7 @@
             <tag>stable</tag>
         </tags>
         <sha256>bc5c8d03cd23767e91c717ccc8149793fc9e1b23af3eb80895ef4e21ab283c51</sha256>
+        <security>3</security>
         <maintainer>TLWebdesign</maintainer>
         <maintainerurl>https://www.tlwebdesign.nl/</maintainerurl>
         <section>Updates</section>
